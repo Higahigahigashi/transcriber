@@ -422,9 +422,75 @@
   </div>
 </div>
 
+<!-- パスワード画面 -->
+<div id="authOverlay" style="
+  position:fixed; inset:0; background:#0f1117;
+  display:flex; align-items:center; justify-content:center;
+  z-index:999; padding:20px;
+">
+  <div style="
+    background:#1c1e27; border:1px solid #2e3048; border-radius:12px;
+    padding:32px 28px; width:100%; max-width:360px; text-align:center;
+  ">
+    <div style="font-size:2.5rem; margin-bottom:12px;">🔒</div>
+    <h2 style="font-size:1.1rem; margin-bottom:8px; color:#e8e9f0;">アクセスコード</h2>
+    <p style="font-size:0.85rem; color:#8b8fa8; margin-bottom:20px;">コードを入力してください</p>
+    <input id="authInput" type="password"
+      placeholder="コードを入力"
+      style="
+        width:100%; background:#252836; border:1px solid #2e3048;
+        color:#e8e9f0; padding:12px 14px; border-radius:8px;
+        font-size:1.1rem; text-align:center; letter-spacing:0.2em;
+        outline:none; margin-bottom:12px;
+      "
+    >
+    <div id="authError" style="color:#ff4d6d; font-size:0.85rem; min-height:20px; margin-bottom:12px;"></div>
+    <button id="authBtn" style="
+      width:100%; background:#6c63ff; border:none; color:white;
+      padding:12px; border-radius:8px; font-size:1rem; font-weight:700; cursor:pointer;
+    ">ログイン</button>
+  </div>
+</div>
+
 <div class="toast" id="toast"></div>
 
 <script>
+  // パスワード認証
+  const PASS_HASH = 'da26b77becf8bcc17aa4e59a0205d8910373e5a25e0d7993fd5b2856c21ecdbb';
+
+  async function sha256(str) {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(str));
+    return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  async function checkAuth() {
+    if (sessionStorage.getItem('auth') === '1') {
+      document.getElementById('authOverlay').style.display = 'none';
+      return;
+    }
+    const authInput = document.getElementById('authInput');
+    const authBtn = document.getElementById('authBtn');
+    const authError = document.getElementById('authError');
+
+    async function tryLogin() {
+      const hash = await sha256(authInput.value);
+      if (hash === PASS_HASH) {
+        sessionStorage.setItem('auth', '1');
+        document.getElementById('authOverlay').style.display = 'none';
+      } else {
+        authError.textContent = 'コードが違います';
+        authInput.value = '';
+        authInput.focus();
+      }
+    }
+
+    authBtn.addEventListener('click', tryLogin);
+    authInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') tryLogin(); });
+    authInput.focus();
+  }
+
+  checkAuth();
+
   // 設定
   let apiKey = localStorage.getItem('groq_api_key') || '';
   let model = localStorage.getItem('whisper_model') || 'whisper-large-v3-turbo';
