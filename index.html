@@ -1,0 +1,706 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>文字起こしツール</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #0f1117;
+      --surface: #1c1e27;
+      --surface2: #252836;
+      --accent: #6c63ff;
+      --accent-red: #ff4d6d;
+      --text: #e8e9f0;
+      --text-muted: #8b8fa8;
+      --border: #2e3048;
+      --radius: 12px;
+    }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .app-title {
+      font-size: 1.1rem;
+      font-weight: 700;
+      color: var(--text);
+    }
+
+    .settings-btn {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 7px 14px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+      cursor: pointer;
+    }
+
+    .settings-btn:hover { border-color: var(--accent); color: var(--accent); }
+
+    /* メインエリア */
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 20px;
+      gap: 16px;
+      max-width: 800px;
+      width: 100%;
+      margin: 0 auto;
+    }
+
+    /* 録音コントロール */
+    .controls {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 16px;
+      border: 1px solid var(--border);
+    }
+
+    .record-btn {
+      width: 80px;
+      height: 80px;
+      border-radius: 50%;
+      border: 3px solid var(--accent);
+      background: transparent;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 2rem;
+      transition: all 0.2s;
+      color: var(--accent);
+      position: relative;
+    }
+
+    .record-btn:hover { background: rgba(108, 99, 255, 0.1); }
+    .record-btn.recording { border-color: var(--accent-red); color: var(--accent-red); animation: pulse 1.5s infinite; }
+
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255, 77, 109, 0.4); }
+      50% { box-shadow: 0 0 0 12px rgba(255, 77, 109, 0); }
+    }
+
+    .status {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      text-align: center;
+    }
+
+    .status.recording { color: var(--accent-red); font-weight: 600; }
+
+    .timer {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* モード切替 */
+    .mode-tabs {
+      display: flex;
+      gap: 8px;
+      width: 100%;
+    }
+
+    .mode-tab {
+      flex: 1;
+      padding: 8px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: transparent;
+      color: var(--text-muted);
+      font-size: 0.85rem;
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .mode-tab.active {
+      background: var(--accent);
+      border-color: var(--accent);
+      color: white;
+      font-weight: 600;
+    }
+
+    /* 文字起こしエリア */
+    .transcript-area {
+      flex: 1;
+      background: var(--surface);
+      border-radius: var(--radius);
+      border: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .transcript-header {
+      padding: 14px 16px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .transcript-header span {
+      font-size: 0.85rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .header-actions { display: flex; gap: 8px; }
+
+    .action-btn {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 5px 12px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      cursor: pointer;
+    }
+
+    .action-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .action-btn.save { border-color: var(--accent); color: var(--accent); }
+    .action-btn.save:hover { background: var(--accent); color: white; }
+
+    #transcript {
+      flex: 1;
+      padding: 16px;
+      overflow-y: auto;
+      min-height: 200px;
+      font-size: 1rem;
+      line-height: 1.8;
+      white-space: pre-wrap;
+      word-break: break-word;
+      outline: none;
+      color: var(--text);
+    }
+
+    #transcript:empty::before {
+      content: "録音ボタンを押すと文字起こしが始まります...";
+      color: var(--text-muted);
+      font-style: italic;
+    }
+
+    .interim { color: var(--text-muted); font-style: italic; }
+
+    /* アップロードモード */
+    .upload-area {
+      border: 2px dashed var(--border);
+      border-radius: var(--radius);
+      padding: 40px 20px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.2s;
+      display: none;
+    }
+
+    .upload-area.visible { display: block; }
+    .upload-area:hover { border-color: var(--accent); }
+    .upload-area p { color: var(--text-muted); font-size: 0.9rem; margin-top: 8px; }
+
+    #fileInput { display: none; }
+
+    .processing {
+      background: var(--surface2);
+      border-radius: var(--radius);
+      padding: 20px;
+      text-align: center;
+      display: none;
+    }
+
+    .processing.visible { display: block; }
+    .processing p { color: var(--text-muted); }
+    .spinner {
+      width: 32px; height: 32px;
+      border: 3px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin 0.8s linear infinite;
+      margin: 0 auto 12px;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* 設定モーダル */
+    .modal-overlay {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,0.7);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 20px;
+    }
+
+    .modal-overlay.visible { display: flex; }
+
+    .modal {
+      background: var(--surface);
+      border-radius: var(--radius);
+      padding: 24px;
+      width: 100%;
+      max-width: 440px;
+      border: 1px solid var(--border);
+    }
+
+    .modal h2 { font-size: 1.1rem; margin-bottom: 20px; }
+
+    .form-group { margin-bottom: 16px; }
+
+    .form-group label {
+      display: block;
+      font-size: 0.85rem;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .form-group input, .form-group select {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      color: var(--text);
+      padding: 10px 14px;
+      border-radius: 8px;
+      font-size: 0.95rem;
+    }
+
+    .form-group input:focus, .form-group select:focus {
+      outline: none;
+      border-color: var(--accent);
+    }
+
+    .modal-actions {
+      display: flex;
+      gap: 10px;
+      justify-content: flex-end;
+      margin-top: 20px;
+    }
+
+    .btn-cancel {
+      background: none;
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      padding: 9px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.9rem;
+    }
+
+    .btn-save {
+      background: var(--accent);
+      border: none;
+      color: white;
+      padding: 9px 20px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      font-weight: 600;
+    }
+
+    .toast {
+      position: fixed;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%) translateY(20px);
+      background: var(--surface2);
+      color: var(--text);
+      padding: 10px 20px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      opacity: 0;
+      transition: all 0.3s;
+      border: 1px solid var(--border);
+      white-space: nowrap;
+      z-index: 200;
+    }
+
+    .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="app-title">🎙️ 文字起こし</div>
+  <button class="settings-btn" id="settingsBtn">⚙️ 設定</button>
+</header>
+
+<main>
+  <!-- モード切替 -->
+  <div class="mode-tabs">
+    <button class="mode-tab active" data-mode="realtime">🔴 リアルタイム</button>
+    <button class="mode-tab" data-mode="upload">📁 音声ファイル</button>
+  </div>
+
+  <!-- リアルタイム録音 -->
+  <div id="realtimePanel">
+    <div class="controls">
+      <button class="record-btn" id="recordBtn" title="録音開始">🎤</button>
+      <div class="status" id="status">タップして録音開始</div>
+      <div class="timer" id="timer">00:00</div>
+    </div>
+  </div>
+
+  <!-- ファイルアップロード -->
+  <div id="uploadPanel" style="display:none;">
+    <div class="upload-area visible" id="uploadArea" onclick="document.getElementById('fileInput').click()">
+      <div style="font-size:2.5rem;">📂</div>
+      <div style="font-weight:600; margin-top:8px;">音声ファイルを選択</div>
+      <p>mp3, mp4, wav, m4a, webm など対応<br>タップしてファイルを選択</p>
+      <input type="file" id="fileInput" accept="audio/*,video/*">
+    </div>
+    <div class="processing" id="processing">
+      <div class="spinner"></div>
+      <p>Whisperで文字起こし中...<br><small>しばらくお待ちください</small></p>
+    </div>
+  </div>
+
+  <!-- 文字起こし結果 -->
+  <div class="transcript-area">
+    <div class="transcript-header">
+      <span>文字起こし</span>
+      <div class="header-actions">
+        <button class="action-btn" id="copyBtn">コピー</button>
+        <button class="action-btn save" id="saveBtn">保存</button>
+        <button class="action-btn" id="clearBtn">クリア</button>
+      </div>
+    </div>
+    <div id="transcript" contenteditable="true" spellcheck="false"></div>
+  </div>
+</main>
+
+<!-- 設定モーダル -->
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal">
+    <h2>⚙️ 設定</h2>
+    <div class="form-group">
+      <label>Groq API キー</label>
+      <input type="password" id="apiKeyInput" placeholder="gsk_..." autocomplete="off">
+    </div>
+    <div class="form-group">
+      <label>Whisperモデル</label>
+      <select id="modelSelect">
+        <option value="whisper-large-v3-turbo">whisper-large-v3-turbo（推奨・高速）</option>
+        <option value="whisper-large-v3">whisper-large-v3（最高精度）</option>
+      </select>
+    </div>
+    <div class="form-group">
+      <label>リアルタイムモードのエンジン</label>
+      <select id="engineSelect">
+        <option value="webspeech">Web Speech API（無料・リアルタイム）</option>
+        <option value="groq">Groq Whisper（高精度・都度送信）</option>
+      </select>
+    </div>
+    <div class="modal-actions">
+      <button class="btn-cancel" id="cancelBtn">キャンセル</button>
+      <button class="btn-save" id="saveSettingsBtn">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  // 設定
+  let apiKey = localStorage.getItem('groq_api_key') || '';
+  let model = localStorage.getItem('whisper_model') || 'whisper-large-v3-turbo';
+  let engine = localStorage.getItem('rt_engine') || 'webspeech';
+  let isRecording = false;
+  let recognition = null;
+  let mediaRecorder = null;
+  let audioChunks = [];
+  let timerInterval = null;
+  let seconds = 0;
+
+  // DOM
+  const recordBtn = document.getElementById('recordBtn');
+  const statusEl = document.getElementById('status');
+  const timerEl = document.getElementById('timer');
+  const transcript = document.getElementById('transcript');
+  const settingsBtn = document.getElementById('settingsBtn');
+  const modalOverlay = document.getElementById('modalOverlay');
+  const apiKeyInput = document.getElementById('apiKeyInput');
+  const modelSelect = document.getElementById('modelSelect');
+  const engineSelect = document.getElementById('engineSelect');
+  const cancelBtn = document.getElementById('cancelBtn');
+  const saveSettingsBtn = document.getElementById('saveSettingsBtn');
+  const copyBtn = document.getElementById('copyBtn');
+  const saveBtn = document.getElementById('saveBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const fileInput = document.getElementById('fileInput');
+  const processing = document.getElementById('processing');
+
+  // モード切替
+  document.querySelectorAll('.mode-tab').forEach(tab => {
+    tab.addEventListener('click', () => {
+      document.querySelectorAll('.mode-tab').forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      const mode = tab.dataset.mode;
+      document.getElementById('realtimePanel').style.display = mode === 'realtime' ? '' : 'none';
+      document.getElementById('uploadPanel').style.display = mode === 'upload' ? '' : 'none';
+    });
+  });
+
+  // タイマー
+  function startTimer() {
+    seconds = 0;
+    timerInterval = setInterval(() => {
+      seconds++;
+      const m = String(Math.floor(seconds / 60)).padStart(2, '0');
+      const s = String(seconds % 60).padStart(2, '0');
+      timerEl.textContent = `${m}:${s}`;
+    }, 1000);
+  }
+
+  function stopTimer() {
+    clearInterval(timerInterval);
+  }
+
+  // Web Speech API
+  function startWebSpeech() {
+    const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+    if (!SpeechRecognition) {
+      showToast('このブラウザはWeb Speech APIに対応していません');
+      return;
+    }
+
+    recognition = new SpeechRecognition();
+    recognition.lang = 'ja-JP';
+    recognition.interimResults = true;
+    recognition.continuous = true;
+    recognition.maxAlternatives = 1;
+
+    let finalText = '';
+
+    recognition.onresult = (e) => {
+      let interim = '';
+      for (let i = e.resultIndex; i < e.results.length; i++) {
+        if (e.results[i].isFinal) {
+          finalText += e.results[i][0].transcript;
+        } else {
+          interim += e.results[i][0].transcript;
+        }
+      }
+      transcript.innerHTML = escapeHtml(finalText) + (interim ? `<span class="interim">${escapeHtml(interim)}</span>` : '');
+      transcript.scrollTop = transcript.scrollHeight;
+    };
+
+    recognition.onerror = (e) => {
+      if (e.error !== 'aborted') showToast(`音声認識エラー: ${e.error}`);
+    };
+
+    recognition.onend = () => {
+      if (isRecording) {
+        // 自動再起動
+        try { recognition.start(); } catch(e) {}
+      }
+    };
+
+    recognition.start();
+  }
+
+  // Groqリアルタイム（30秒ごとに送信）
+  let groqChunks = [];
+  let groqInterval = null;
+
+  async function sendGroqChunk() {
+    if (groqChunks.length === 0) return;
+    const blob = new Blob(groqChunks, { type: 'audio/webm' });
+    groqChunks = [];
+    const text = await transcribeWithGroq(blob);
+    if (text) {
+      const current = transcript.innerText.replace(/\n$/, '');
+      transcript.innerText = current + (current ? '\n' : '') + text;
+      transcript.scrollTop = transcript.scrollHeight;
+    }
+  }
+
+  function startGroqRealtime() {
+    navigator.mediaDevices.getUserMedia({ audio: true }).then(stream => {
+      mediaRecorder = new MediaRecorder(stream);
+      mediaRecorder.ondataavailable = (e) => {
+        if (e.data.size > 0) groqChunks.push(e.data);
+      };
+      mediaRecorder.start(1000);
+      groqInterval = setInterval(sendGroqChunk, 30000);
+    }).catch(() => showToast('マイクへのアクセスを許可してください'));
+  }
+
+  // 録音ボタン
+  recordBtn.addEventListener('click', async () => {
+    if (!isRecording) {
+      isRecording = true;
+      recordBtn.classList.add('recording');
+      recordBtn.textContent = '⏹';
+      statusEl.textContent = '録音中...';
+      statusEl.classList.add('recording');
+      startTimer();
+
+      if (engine === 'webspeech') {
+        startWebSpeech();
+      } else {
+        if (!apiKey) {
+          showToast('設定からGroq APIキーを入力してください');
+          stopRecording();
+          return;
+        }
+        startGroqRealtime();
+      }
+    } else {
+      stopRecording();
+    }
+  });
+
+  async function stopRecording() {
+    isRecording = false;
+    recordBtn.classList.remove('recording');
+    recordBtn.textContent = '🎤';
+    statusEl.textContent = 'タップして録音開始';
+    statusEl.classList.remove('recording');
+    stopTimer();
+
+    if (recognition) { recognition.stop(); recognition = null; }
+
+    if (mediaRecorder && mediaRecorder.state !== 'inactive') {
+      mediaRecorder.stop();
+      if (groqInterval) clearInterval(groqInterval);
+      await sendGroqChunk();
+      mediaRecorder.stream.getTracks().forEach(t => t.stop());
+      mediaRecorder = null;
+    }
+  }
+
+  // ファイルアップロード
+  fileInput.addEventListener('change', async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (!apiKey) {
+      showToast('設定からGroq APIキーを入力してください');
+      return;
+    }
+    processing.classList.add('visible');
+    const text = await transcribeWithGroq(file);
+    processing.classList.remove('visible');
+    if (text) {
+      transcript.innerText = text;
+    }
+    fileInput.value = '';
+  });
+
+  // Groq Whisper API呼び出し
+  async function transcribeWithGroq(audioBlob) {
+    const formData = new FormData();
+    formData.append('file', audioBlob, 'audio.webm');
+    formData.append('model', model);
+    formData.append('language', 'ja');
+    formData.append('response_format', 'text');
+
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+        method: 'POST',
+        headers: { 'Authorization': `Bearer ${apiKey}` },
+        body: formData,
+      });
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        showToast(`APIエラー: ${err.error?.message || res.status}`);
+        return null;
+      }
+      return await res.text();
+    } catch (e) {
+      showToast('通信エラーが発生しました');
+      return null;
+    }
+  }
+
+  // アクション
+  copyBtn.addEventListener('click', () => {
+    const text = transcript.innerText;
+    if (!text) return showToast('文字起こしがありません');
+    navigator.clipboard.writeText(text).then(() => showToast('コピーしました'));
+  });
+
+  saveBtn.addEventListener('click', () => {
+    const text = transcript.innerText;
+    if (!text) return showToast('文字起こしがありません');
+    const now = new Date();
+    const ts = `${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}_${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}`;
+    const filename = `文字起こし_${ts}.txt`;
+    const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    showToast(`${filename} を保存しました`);
+  });
+
+  clearBtn.addEventListener('click', () => {
+    transcript.innerHTML = '';
+    timerEl.textContent = '00:00';
+  });
+
+  // 設定
+  settingsBtn.addEventListener('click', () => {
+    apiKeyInput.value = apiKey;
+    modelSelect.value = model;
+    engineSelect.value = engine;
+    modalOverlay.classList.add('visible');
+  });
+
+  cancelBtn.addEventListener('click', () => modalOverlay.classList.remove('visible'));
+  modalOverlay.addEventListener('click', (e) => { if (e.target === modalOverlay) modalOverlay.classList.remove('visible'); });
+
+  saveSettingsBtn.addEventListener('click', () => {
+    apiKey = apiKeyInput.value.trim();
+    model = modelSelect.value;
+    engine = engineSelect.value;
+    localStorage.setItem('groq_api_key', apiKey);
+    localStorage.setItem('whisper_model', model);
+    localStorage.setItem('rt_engine', engine);
+    modalOverlay.classList.remove('visible');
+    showToast('設定を保存しました');
+  });
+
+  // トースト通知
+  function showToast(msg) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.classList.add('show');
+    setTimeout(() => t.classList.remove('show'), 2500);
+  }
+
+  function escapeHtml(str) {
+    return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  }
+
+  // 初回設定チェック
+  if (!apiKey) {
+    setTimeout(() => showToast('⚙️ 設定からGroq APIキーを入力してください'), 1000);
+  }
+</script>
+</body>
+</html>
