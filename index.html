@@ -481,20 +481,28 @@
   }
 
   // Web Speech API
+  let finalText = '';
+  let recognitionRestarting = false;
+
   function startWebSpeech() {
     const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SpeechRecognition) {
-      showToast('このブラウザはWeb Speech APIに対応していません');
+      showToast('このブラウザはWeb Speech APIに対応していません。Chromeをお試しください');
+      stopRecording();
       return;
     }
 
+    recognitionRestarting = false;
     recognition = new SpeechRecognition();
     recognition.lang = 'ja-JP';
     recognition.interimResults = true;
     recognition.continuous = true;
     recognition.maxAlternatives = 1;
 
-    let finalText = '';
+    recognition.onstart = () => {
+      statusEl.textContent = '🎤 聞いています...';
+      recognitionRestarting = false;
+    };
 
     recognition.onresult = (e) => {
       let interim = '';
@@ -510,17 +518,40 @@
     };
 
     recognition.onerror = (e) => {
-      if (e.error !== 'aborted') showToast(`音声認識エラー: ${e.error}`);
-    };
-
-    recognition.onend = () => {
-      if (isRecording) {
-        // 自動再起動
-        try { recognition.start(); } catch(e) {}
+      if (e.error === 'not-allowed') {
+        showToast('マイクへのアクセスを許可してください');
+        stopRecording();
+      } else if (e.error === 'network') {
+        showToast('ネットワークエラー。接続を確認してください');
+      } else if (e.error !== 'aborted' && e.error !== 'no-speech') {
+        showToast(`エラー: ${e.error}`);
       }
     };
 
-    recognition.start();
+    recognition.onend = () => {
+      if (isRecording && !recognitionRestarting) {
+        recognitionRestarting = true;
+        statusEl.textContent = '再接続中...';
+        // iOSでの再起動を安定させるため少し待つ
+        setTimeout(() => {
+          if (isRecording) {
+            try {
+              recognition.start();
+            } catch(err) {
+              // 同一インスタンスで再起動できない場合は新規作成
+              startWebSpeech();
+            }
+          }
+        }, 300);
+      }
+    };
+
+    try {
+      recognition.start();
+    } catch(e) {
+      showToast('音声認識の開始に失敗しました');
+      stopRecording();
+    }
   }
 
   // Groqリアルタイム（30秒ごとに送信）
@@ -561,6 +592,9 @@
       startTimer();
 
       if (engine === 'webspeech') {
+        // 既存のテキストを引き継いで開始
+        finalText = transcript.innerText.replace(/\s+$/, '');
+        if (finalText) finalText += '\n';
         startWebSpeech();
       } else {
         if (!apiKey) {
@@ -583,7 +617,11 @@
     statusEl.classList.remove('recording');
     stopTimer();
 
-    if (recognition) { recognition.stop(); recognition = null; }
+    if (recognition) {
+      recognitionRestarting = false;
+      try { recognition.stop(); } catch(e) {}
+      recognition = null;
+    }
 
     if (mediaRecorder && mediaRecorder.state !== 'inactive') {
       mediaRecorder.stop();
@@ -660,6 +698,7 @@
 
   clearBtn.addEventListener('click', () => {
     transcript.innerHTML = '';
+    finalText = '';
     timerEl.textContent = '00:00';
   });
 
